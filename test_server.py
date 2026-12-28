@@ -356,6 +356,26 @@ class Test(unittest.TestCase):
             self.assertEqual(self.fails("/settings", urllib.parse.urlencode({**good, **bad}, True).encode()), 400, bad)
         self.assertEqual(self.group.screens["k1"]["name"], "")
 
+    def test_remove_button(self):
+        def remove(id):
+            with urllib.request.urlopen(self.url + "/remove", f"id={id}".encode(), timeout=5) as r:
+                return r.read().decode()
+        self.ask("k1", True), self.ask("k2", True), self.ask("k3", True)  # all 3 ebooks are taken
+        self.set("k1", name="Phone")
+        held = self.group.screens["k1"]["book"]
+        self.later = 121
+        self.ask("k2")
+        page = self.get("/").decode()
+        self.assertEqual((page.count('action="/remove"'), page.count('action="/skip"')), (2, 1))  # k1 and k3 are quiet
+        self.assertIn("3 screens", remove("k2"))  # it's back, so it stays
+        self.assertIn("3 screens", remove("stranger"))
+        self.assertIn("2 screens", remove("k1"))
+        self.assertEqual(self.ask("k2"), held)  # its book is free
+        self.group.remove("k3")
+        self.assertTrue(self.ask("k1"))  # wakes up without having closed
+        self.assertTrue(self.group.screens["k1"]["here"])
+        self.assertEqual(self.group.screens["k1"]["name"], "Phone")
+
     def test_control_page(self):
         self.ask("k1", True), self.ask("k2", True), self.ask("k3", True)
         self.later = 90

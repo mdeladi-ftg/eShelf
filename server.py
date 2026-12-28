@@ -18,6 +18,7 @@ GET /next?id=...&w=...&h=...  a screen checking in. When its book is due it gets
 GET /bye?id=...               a screen closing
 POST /settings                saves one screen's settings, from the control page
 POST /skip                    gives one screen its next book early, from the control page
+POST /remove                  drops a screen that has gone quiet, from the control page
 
 There is no login, so keep it on your home network.
 """
@@ -50,6 +51,7 @@ CHECK_IN = 5  # seconds
 DRAW_SECONDS = 60  # until changed on the control page
 DRAWN = set(etch.STYLES) - set(etch.REVEALS) - {"picture", "random"}  # the styles that need a drawing made ahead of time
 GAP = 65535  # stands for a gap in a saved drawing
+QUIET = 120  # a screen not heard from for this many seconds is shown as not answering
 GONE = 600  # a screen not heard from for this many seconds has left
 
 
@@ -222,6 +224,13 @@ class Group:
                 self.leave(self.screens[id])
                 self.save()
 
+    def remove(self, id):
+        """Drop a quiet screen, freeing its book. Does nothing if it's back. It can rejoin, with the same settings."""
+        with self.lock:
+            if id in self.screens and time.time() - self.screens[id]["seen"] > QUIET:
+                self.leave(self.screens[id])
+                self.save()
+
     def skip(self, id, book):
         """Skip this book. Does nothing if the screen has already moved on, so extra presses don't skip more."""
         with self.lock:
@@ -339,7 +348,7 @@ def control_page(group):
         quiet, shown = now - k["seen"], now - k["since"]
         about = group.books.get(k["book"])
         trouble, next_book = "", ""
-        switching = about and k.get("skip") is True and quiet < 120
+        switching = about and k.get("skip") is True and quiet < QUIET
         if switching:
             next_book = "Getting a different book"
         elif about and k.get("skip"):
@@ -348,12 +357,15 @@ def control_page(group):
             next_book = "Keeping this one until another book is free"
         elif about:
             next_book = f"Next book in {(period - shown) / 60:.0f} min" if period - shown >= 60 else "Next book in under a minute"
-        if quiet > 120:
+        if quiet > QUIET:
             state, trouble, next_book = "Not answering", " trouble", f"Last heard from {quiet / 60:.0f} min ago"
         elif not about:
             state, trouble, next_book = "Waiting", " trouble", "No free book in these libraries"
         else:
             state = "Switching" if switching else "Drawing now" if shown < 5 + (k.get("drew") != "picture" and k.get("seconds", DRAW_SECONDS)) else "Showing the finished cover"
+        button = f"""<form method="post" action="/skip"><input type="hidden" name="id" value="{id}"><input type="hidden" name="book" value="{k["book"] or ""}"><button class="skip"{" disabled" if switching or not about else ""}>{"Switching…" if switching else "Next book"}</button></form>"""
+        if quiet > QUIET:
+            button = f'<form method="post" action="/remove"><input type="hidden" name="id" value="{id}"><button class="skip">Remove</button></form>'
         battery = ""
         if "battery" in k:
             minutes = (now - k["battery_at"]) / 60
@@ -369,7 +381,7 @@ def control_page(group):
         styles = "".join(f'<label><input type="radio" name="style" value="{i}"{" checked" if i == k.get("style", "line") else ""}>{name}</label>'
                          for i, name in etch.STYLES.items())
         cards += f"""<li><div><div class="reader"><div class="screen{" color" if in_color else ""}">{cover}</div></div>
-<form method="post" action="/skip"><input type="hidden" name="id" value="{id}"><input type="hidden" name="book" value="{k["book"] or ""}"><button class="skip"{" disabled" if switching or not about else ""}>{"Switching…" if switching else "Next book"}</button></form>{battery}</div>
+{button}{battery}</div>
 <form method="post" action="/settings"><input type="hidden" name="id" value="{id}">
 <input class="name" name="name" value="{html.escape(k["name"])}" placeholder="Screen {n}" aria-label="Name for screen {n}" maxlength="40" autocomplete="off">
 <p>{html.escape(about["title"]) if about else ""}</p>
@@ -431,13 +443,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         length = self.headers["Content-Length"] or ""
-        if self.path not in ("/settings", "/skip") or not re.fullmatch(r"[0-9]{1,4}", length):
+        if self.path not in ("/settings", "/skip", "/remove") or not re.fullmatch(r"[0-9]{1,4}", length):
             return self.reply(400, "text/plain", b"Bad request")
         form = urllib.parse.parse_qs(self.rfile.read(int(length)).decode(errors="replace"))
         id, name, minutes, seconds, style = (form.get(field, [""])[0] for field in ("id", "name", "minutes", "seconds", "style"))
         try:
             if self.path == "/skip":
                 self.server.group.skip(id, form.get("book", [""])[0])
+            elif self.path == "/remove":
+                self.server.group.remove(id)
             else:
                 self.server.group.set(id, name, minutes, seconds, form.get("library", []), style, "color" in form)
         except ValueError as e:

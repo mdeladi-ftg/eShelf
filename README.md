@@ -19,7 +19,8 @@ your [Audiobookshelf](https://www.audiobookshelf.org) library, slowly, then move
 
 | Screen | How it joins | Tested on |
 |---|---|---|
-| Tablet, phone or computer | Open a web page | A current desktop browser |
+| Tablet, phone or computer | Open a web page | A phone and a current desktop browser |
+| Android 4.4 or newer | Install the app, or open the web page | Pixel 9 Pro XL (Android 17) |
 | Jailbroken Kindle with a touch screen | Install the app | Paperwhite 5 (11th generation) |
 
 Other Kindles should work if [KOReader](https://koreader.rocks) runs on them, but nobody has tried yet. Kindles from
@@ -49,10 +50,24 @@ Open `http://your-server:8400`. That's the control page.
 
 ## 2. Add screens
 
-### A tablet
+### Any tablet, phone or computer
 
 Open `http://your-server:8400/screen` in its browser and tap the page once to fill the screen. In the tablet's settings,
 turn off the automatic screen lock and keep it plugged in.
+
+### An Android device, with the app
+
+The app shows the same page, but fills the screen by itself, keeps it on while it's open, and picks up again when the
+server comes back. To build it, open the `android` folder in Android Studio, or run this with JDK 17, Gradle 8.9 and the
+Android SDK:
+
+```
+cd android
+gradle assembleDebug
+```
+
+Install `android/build/outputs/apk/debug/bookshelf-debug.apk`, open **Bookshelf**, and type your server's address. Go back
+to change the address or close the app.
 
 ### A Kindle
 
@@ -75,6 +90,7 @@ If something goes wrong, look in `log.txt` and `errors.txt` in that same folder.
 
 Each screen shows up on the control page within a few seconds. Click its name to rename it, and pick its libraries,
 drawing style and timing: how long each book stays, and how long the drawing takes. **Next book** changes the cover right away.
+If a screen stops answering, **Remove** takes it off the page and frees its book. It can join again at any time.
 
 - A new screen shows plain pictures until its first drawings are ready, about 10 seconds a book.
 - Libraries need more books than there are screens showing them. If they run out, a screen keeps the book it has.

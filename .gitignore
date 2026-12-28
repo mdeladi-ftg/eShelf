@@ -3,3 +3,6 @@ state/
 __pycache__/
 *.line
 screens.json
+android/build/
+android/.gradle/
+*.apk
