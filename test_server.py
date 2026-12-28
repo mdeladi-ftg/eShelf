@@ -8,6 +8,7 @@ import time
 import unittest
 import urllib.error
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -42,7 +43,7 @@ class FakeAudiobookshelf(BaseHTTPRequestHandler):
             status = 400
         elif path == "/api/items/broken/cover":
             body = b"not an image"
-        elif path[:11] == "/api/items/" and path[11:] in ("a/cover", "b/cover", "c/cover", "d/cover", "e/cover"):
+        elif path[:11] == "/api/items/" and path[11:] in ("a/cover", "b/cover", "c/cover", "d/cover", "e/cover") or path[11:14] == "big":
             out = io.BytesIO()
             shape = (300, 300 if "/b/" in path else 450)
             cover = Image.linear_gradient("L").rotate(90 * "abcde".index(path[11])).resize(shape)
@@ -123,6 +124,45 @@ class Test(unittest.TestCase):
         self.assertTrue(self.group.changed.is_set())
         self.group.refresh()
         self.assertEqual(self.files(), ebooks | {"d-5-dots.line", "e-5-dots.line"})
+
+    def test_big_library(self):
+        books = LIBRARIES["E"]
+        self.addCleanup(LIBRARIES.update, E=books)
+        LIBRARIES["E"] = [book(f"big{n}") for n in range(40)] + [book("broken")]
+        etch.draw = lambda cover, style: np.zeros((9, 2))
+        self.addCleanup(setattr, server, "KEEP", server.KEEP)
+        server.KEEP = 25  # more than are needed soon
+        self.group.refresh()
+        self.assertTrue(server.AHEAD <= len(self.files()) <= server.AHEAD + 1, self.files())  # not all 40
+        seen = []
+        for _ in range(40):
+            data = self.get("/next?id=k1&w=600&h=800&new=1&gaps=1")
+            self.assertEqual(int.from_bytes(data[:4], "little"), 9)  # always one with a drawing
+            seen.append(self.group.screens["k1"]["book"])
+            self.group.refresh()
+            self.assertLessEqual(len(self.files()), 25)
+        self.assertEqual(len(set(seen)), 40)  # every book had its turn
+
+    def test_other_websites_cannot_change_settings(self):
+        mine = self.ask("k1", True)
+        def press(origin):
+            data = urllib.parse.urlencode({"id": "k1", "book": mine}).encode()
+            with urllib.request.urlopen(urllib.request.Request(self.url + "/skip", data, {"Origin": origin}), timeout=5) as r:
+                return r.status
+        for origin in ("http://bad.example", "null", "http://127.0.0.1:1"):
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                press(origin)
+            e.exception.close()
+            self.assertEqual(e.exception.code, 403)
+        self.assertFalse(self.group.screens["k1"].get("skip"))
+        self.assertEqual(press(self.url), 200)
+        self.assertTrue(self.group.screens["k1"]["skip"])
+
+    def test_source_code(self):
+        self.assertIn('href="/source"', self.get("/").decode())
+        with zipfile.ZipFile(io.BytesIO(self.get("/source"))) as z:
+            self.assertEqual({Path(n).name for n in z.namelist()}, set(server.SOURCE))
+            self.assertEqual(z.read("bookshelf/server.py"), Path(server.__file__).read_bytes())
 
     def test_drawing_styles(self):
         def points(options="&gaps=1"):

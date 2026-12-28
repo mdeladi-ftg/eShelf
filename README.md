@@ -95,7 +95,7 @@ If a screen stops answering, **Remove** takes it off the page and frees its book
 - A new screen shows plain pictures until its first drawings are ready, about 10 seconds a book.
 - Libraries need more books than there are screens showing them. If they run out, a screen keeps the book it has.
 - Books without a cover are skipped.
-- Each drawing takes about 180 KB of space, which adds up if you have thousands of books.
+- Drawings are made a few books ahead, so big libraries are fine. It keeps the latest 500, about 90 MB.
 
 ## Making it your own
 

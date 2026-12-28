@@ -3,6 +3,7 @@
 GET /                         the control page: every screen in the group, and its settings
 GET /screen                   turns any browser into a screen
 GET /cover/...                a small cover, for the control page
+GET /source                   the code this server is running, which the license asks for
 GET /next?id=...&w=...&h=...  a screen checking in. When its book is due it gets a new one, in its own size:
                               how many points there are (4 bytes, negative to skip
                               the drawing and go straight to the shading), the points to draw in order (x and y, 2 bytes
@@ -36,6 +37,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -47,11 +49,14 @@ import etch
 HERE = Path(__file__).parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE))  # systemd sets this
 PORT = 8400
+SOURCE = "server.py", "etch.py", "screen.html", "requirements.txt", "LICENSE"  # never settings.ini, which has the API key
 CHECK_IN = 5  # seconds
 DRAW_SECONDS = 60  # until changed on the control page
 DRAWN = set(etch.STYLES) - set(etch.REVEALS) - {"picture", "random"}  # the styles that need a drawing made ahead of time
 GAP = 65535  # stands for a gap in a saved drawing
 QUIET = 120  # a screen not heard from for this many seconds is shown as not answering
+AHEAD = 10  # drawings to have ready for a screen, on top of one for every other screen
+KEEP = 500  # drawings to keep, at about 180 KB each
 GONE = 600  # a screen not heard from for this many seconds has left
 
 
@@ -111,6 +116,7 @@ class Group:
         self.lock = threading.Lock()
         self.libraries, self.books = {}, {}
         self.waiting = 0  # drawings that aren't ready yet
+        self.unusable = set()  # drawings that can't be made, as the cover is broken
         self.changed = threading.Event()  # different drawings may be needed
         record = STATE / "screens.json"
         self.screens = json.loads(record.read_text()) if record.exists() else {}
@@ -140,11 +146,17 @@ class Group:
         self.changed.clear()
         self.libraries, self.books = self.shelf.books()
         with self.lock:
-            setups = [(self.libraries_of(k), styles_of(k)) for k in ({"libraries": []}, *self.screens.values())]
-        # shortcut: about 180 KB a drawing and 10 seconds to make one, so limit how many are kept for libraries of thousands
-        missing = [(b, style) for b, style in dict.fromkeys(
-            (b, style) for libraries, styles in setups for style in styles if style in DRAWN
-            for b, about in self.books.items() if about["library"] in libraries) if not self.file(b, style).exists()]
+            setups = [(self.libraries_of(k), styles_of(k), {b: n for n, b in enumerate(k["shown"])})
+                      for k in ({"libraries": [], "shown": []}, *self.screens.values())]
+        # A drawing takes about 10 seconds, so only make them for the books each screen gets to next.
+        drawn = set(STATE.glob("*.line"))
+        soon = {}
+        for libraries, styles, shown in setups:
+            for style in DRAWN.intersection(styles):
+                books = [b for b, about in self.books.items() if about["library"] in libraries and self.file(b, style) not in self.unusable]
+                books.sort(key=lambda b: (shown.get(b, -1), self.file(b, style) not in drawn, random.random()))
+                soon.update({self.file(b, style): (b, style) for b in books[:AHEAD + len(setups)]})
+        missing = [soon[file] for file in soon if file not in drawn]
         self.waiting = len(missing)
         for book, style in missing:
             cover = self.shelf.cover(book, 600)
@@ -154,10 +166,15 @@ class Group:
                 draft = STATE / "draft"
                 draft.write_bytes(np.nan_to_num(points, nan=GAP).round().astype("<u2").tobytes())
                 draft.replace(self.file(book, style))
+            else:
+                self.unusable.add(self.file(book, style))
             self.waiting -= 1
-        keep = {self.file(b, style) for b in self.books for style in etch.STYLES}
-        for old in STATE.glob("*.line"):
-            if self.books and old not in keep:
+        if not self.books:
+            return
+        current = {self.file(b, style) for b in self.books for style in DRAWN}
+        files = sorted(STATE.glob("*.line"), key=lambda f: (f in soon, f in current, f.stat().st_mtime))
+        for n, old in enumerate(files):
+            if old not in current or old not in soon and len(files) - n > KEEP:
                 old.unlink()
 
     def libraries_of(self, k):
@@ -192,11 +209,13 @@ class Group:
                      for b in (other["book"], other["before"]) if b in self.books}
             free = [b for b, about in self.books.items() if about["library"] in libraries and b != k["book"]
                     and same(b) not in taken]
-            ready = {s: {b for b in free if s not in DRAWN or self.file(b, s).exists()} for s in styles_of(k)}
+            drawn = set(STATE.glob("*.line"))
+            ready = {s: {b for b in free if s not in DRAWN or self.file(b, s) in drawn} for s in styles_of(k)}
             # with several styles, one that has something ready, and not the one from last time
             style = max(ready, key=lambda s: (bool(ready[s]), s != k.get("drew"), random.random()))
             k["shown"] = [b for b in k["shown"] if b in self.books]
-            free.sort(key=lambda b: (b not in ready[style], k["shown"].index(b) if b in k["shown"] else -1, random.random()))  # longest ago first
+            shown = {b: n for n, b in enumerate(k["shown"])}
+            free.sort(key=lambda b: (b not in ready[style], shown.get(b, -1), random.random()))  # longest ago first
             if new and mine["library"] in libraries:
                 free.append(k["book"])
             for book in free:
@@ -306,6 +325,8 @@ fieldset input { position: absolute; inset: 0; opacity: 0; cursor: pointer }
 fieldset label:has(:checked) { background: var(--accent); border-color: var(--accent); color: var(--on) }
 .every { display: block }
 .every input { width: 76px; margin: 0 4px; padding: 5px 8px; color: var(--ink); background: none; border: 1px solid var(--line); border-radius: 8px }
+footer { margin-top: 32px; color: var(--soft); font-size: 14px }
+footer a { color: inherit }
 .save { display: flex; gap: 8px; margin-top: 18px; visibility: hidden }
 .changed .save { visibility: visible }
 button { padding: 8px 16px; border: 0; border-radius: 10px; font-weight: 600; background: none; cursor: pointer }
@@ -399,7 +420,7 @@ def control_page(group):
         note += f" Getting {group.waiting} new drawing{'' if group.waiting == 1 else 's'} ready."
     return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
 <title>Bookshelf</title><style>{STYLE}</style>
-<main><header><h1>Bookshelf</h1><p>{note}</p></header><ul>{cards}</ul></main><script>{SCRIPT}</script></html>"""
+<main><header><h1>Bookshelf</h1><p>{note}</p></header><ul>{cards}</ul><footer>Free software: <a href="/source" download="bookshelf.zip">get the source code</a> (AGPL 3.0)</footer></main><script>{SCRIPT}</script></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -418,6 +439,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply(200, "image/jpeg", cover, cache="max-age=86400")
             except OSError as e:
                 return self.reply(503, "text/plain", str(e).encode())
+        if address.path == "/source":
+            out = io.BytesIO()
+            with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
+                for name in SOURCE:
+                    if (HERE / name).exists():
+                        z.write(HERE / name, "bookshelf/" + name)
+            return self.reply(200, "application/zip", out.getvalue())
         if address.path not in ("/next", "/bye"):
             return self.reply(404, "text/plain", b"Not found")
         asked = dict(urllib.parse.parse_qsl(address.query))
@@ -445,6 +473,9 @@ class Handler(BaseHTTPRequestHandler):
         length = self.headers["Content-Length"] or ""
         if self.path not in ("/settings", "/skip", "/remove") or not re.fullmatch(r"[0-9]{1,4}", length):
             return self.reply(400, "text/plain", b"Bad request")
+        origin = self.headers["Origin"]  # browsers say which site a form is on
+        if origin and urllib.parse.urlsplit(origin).netloc != self.headers["Host"]:
+            return self.reply(403, "text/plain", b"Only the control page can do that")
         form = urllib.parse.parse_qs(self.rfile.read(int(length)).decode(errors="replace"))
         id, name, minutes, seconds, style = (form.get(field, [""])[0] for field in ("id", "name", "minutes", "seconds", "style"))
         try:
