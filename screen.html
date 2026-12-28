@@ -24,10 +24,29 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
   var showing = false, isNew = true, drawing = null, next = null
 
   var id
-  try { id = localStorage.getItem('id') } catch (e) {}
-  if (!/^\w{16}$/.test(id || '')) {
-    id = (Math.random().toString(36) + Math.random().toString(36) + '0000000000000000').replace(/[^a-z0-9]/g, '').slice(0, 16)
-    try { localStorage.setItem('id', id) } catch (e) {}
+  function newId() {
+    return (Math.random().toString(36) + Math.random().toString(36) + '0000000000000000').replace(/[^a-z0-9]/g, '').slice(0, 16)
+  }
+
+  // Every tab is its own screen, but tabs share what the browser saves. So the first tab uses the saved 'id', the next one
+  // 'id2' and so on. A tab calls out the one it wants, and moves on to the next if another open tab answers that it's taken.
+  function chooseId(n, done) {
+    var key = n > 1 ? 'id' + n : 'id', token = String(Math.random()), lost = false
+    addEventListener('storage', function (e) {
+      if (e.key === 'taken' && e.newValue === key + ' ' + token) lost = true
+      var claim = e.key === 'claim' && e.newValue ? e.newValue.split(' ') : []
+      if (claim[0] !== key || lost) return
+      if (id || token > claim[1]) localStorage.setItem('taken', e.newValue)
+      else lost = true // both want it at the same moment, and the other one wins
+    })
+    localStorage.setItem('claim', key + ' ' + token)
+    setTimeout(function () {
+      if (lost) return chooseId(n + 1, done)
+      id = localStorage.getItem(key)
+      if (!/^\w{16}$/.test(id || '')) localStorage.setItem(key, id = newId())
+      sessionStorage.setItem('place', n) // to ask for the same one after a reload
+      done()
+    }, 300)
   }
 
   function size() {
@@ -169,7 +188,7 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
   }
   var shape = innerWidth + 'x' + innerHeight
   addEventListener('resize', function () {
-    if (shape === innerWidth + 'x' + innerHeight) return
+    if (!id || shape === innerWidth + 'x' + innerHeight) return
     shape = innerWidth + 'x' + innerHeight
     restart()
   })
@@ -177,13 +196,14 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
     if (window.fetch) fetch('/bye?id=' + id, { keepalive: true })
     else new Image().src = '/bye?id=' + id
   })
-  addEventListener('pageshow', function (e) { if (e.persisted) restart() })
+  addEventListener('pageshow', function (e) { if (e.persisted) location.reload() }) // another tab may have its ID by now
   addEventListener('click', function () { // full screen needs a tap
     var page = document.documentElement, full = page.requestFullscreen || page.webkitRequestFullscreen
     if (full && !document.fullscreenElement && !document.webkitFullscreenElement) full.call(page)
   })
-  size()
-  checkIn()
+  function begin() { size(); checkIn() }
+  try { chooseId(Number(sessionStorage.getItem('place')) || 1, begin) }
+  catch (e) { id = newId(); begin() } // the browser won't save anything
 })()
 </script>
 </html>
