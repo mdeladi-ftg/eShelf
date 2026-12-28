@@ -12,7 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
 import etch
 import server
@@ -45,7 +45,8 @@ class FakeAudiobookshelf(BaseHTTPRequestHandler):
         elif path[:11] == "/api/items/" and path[11:] in ("a/cover", "b/cover", "c/cover", "d/cover", "e/cover"):
             out = io.BytesIO()
             shape = (300, 300 if "/b/" in path else 450)
-            Image.linear_gradient("L").rotate(90 * "abcde".index(path[11])).resize(shape).convert("RGB").save(out, "JPEG")
+            cover = Image.linear_gradient("L").rotate(90 * "abcde".index(path[11])).resize(shape)
+            ImageOps.colorize(cover, "navy", "gold").save(out, "JPEG")
             body = out.getvalue()
         else:
             status = 404
@@ -101,7 +102,7 @@ class Test(unittest.TestCase):
 
     def set(self, kindle, **changes):
         k = self.group.screens[kindle]
-        form = {"id": kindle, "name": k["name"], "minutes": k["minutes"], "library": k["libraries"] or "E", "style": "line", **changes}
+        form = {"id": kindle, "name": k["name"], "minutes": k["minutes"], "seconds": k.get("seconds", 60), "library": k["libraries"] or "E", "style": "line", **changes}
         with urllib.request.urlopen(self.url + "/settings", urllib.parse.urlencode(form, True).encode(), timeout=5) as r:
             return r.read().decode()  # follows the redirect back to the page
 
@@ -154,6 +155,62 @@ class Test(unittest.TestCase):
         style = "picture"
         self.set("k1", style=style)
         self.assertEqual(points(), (2, 0))
+
+    def test_random_styles(self):
+        self.get("/next?id=k1&w=600&h=800&new=1&gaps=1")
+        self.set("k1", style="random")
+
+        def drew(n):
+            styles = []
+            for _ in range(n):
+                self.get("/next?id=k1&w=600&h=800&new=1&gaps=1")
+                styles.append(self.group.screens["k1"]["drew"])
+            for last, style in zip(styles, styles[1:]):
+                self.assertNotEqual(last, style)
+            return set(styles)
+        self.assertLessEqual(drew(12), {"line", *etch.REVEALS})  # only what is ready
+        self.group.refresh()
+        self.assertEqual(drew(60), set(etch.STYLES) - {"picture", "random"})
+        self.ask("k1", True)
+        self.assertEqual(self.group.screens["k1"]["drew"], "line")  # an older app
+
+    def test_drawing_time(self):
+        def told():
+            with urllib.request.urlopen(self.url + "/next?id=k1&w=600&h=800&new=1", timeout=5) as r:
+                return r.headers["Draw-Seconds"]
+        self.assertEqual(told(), "60")
+        self.assertIn('name="seconds" type="number" min="5" max="86400" step="any" value="90"', self.set("k1", seconds=90))
+        self.assertEqual(told(), "90")
+        for self.later, state in ((90, "Drawing now"), (100, "Showing the finished cover")):
+            self.assertIn(state, self.get("/").decode())
+
+    def test_color(self):
+        def pixels(options="&color=1"):
+            data = self.get(f"/next?id=k1&w=600&h=800&new=1{options}")
+            count = int.from_bytes(data[:4], "little")
+            return np.frombuffer(data[4 + 4 * count:], np.uint8)
+        page = lambda: self.get("/").decode()
+        shown = pixels()
+        self.assertEqual(len(shown), 600 * 800 * 3)
+        shown = shown.reshape(800, 600, 3).astype(int)
+        self.assertGreater(np.ptp(shown, axis=2).max(), 80)  # really in color
+        self.assertEqual(shown[0, 0].tolist(), [255] * 3)  # white around it
+        self.assertIn('name="color" checked', page())
+        self.set("k1")  # the box is not ticked
+        self.assertEqual(len(pixels()), 600 * 800)
+        self.assertIn('name="color">', page())
+        self.set("k1", color="on")
+        self.assertEqual(len(pixels()), 600 * 800 * 3)
+        self.assertEqual(len(pixels("")), 600 * 800)  # a screen that can't
+        self.assertNotIn('name="color"', page())
+        self.set("k1")
+        self.assertEqual(len(pixels()), 600 * 800 * 3)  # keeps its setting while it wasn't asked
+        self.get("/bye?id=k1")
+        gray = lambda: self.get("/next?id=k2&w=600&h=800&new=1&color=0")
+        self.assertLess(len(gray()), 600 * 800 * 2)  # a black and white display starts in gray
+        self.assertIn('name="color">', page())
+        self.set("k2", color="on")
+        self.assertGreater(len(gray()), 600 * 800 * 3)  # but can be switched
 
     def test_plain_covers_can_be_drawn(self):
         for gray in (0, 128, 255):
@@ -292,8 +349,9 @@ class Test(unittest.TestCase):
 
     def test_bad_settings_are_refused(self):
         self.ask("k1", True)
-        good = {"id": "k1", "name": "x", "minutes": "2", "library": "E", "style": "line"}
+        good = {"id": "k1", "name": "x", "minutes": "2", "seconds": "60", "library": "E", "style": "line"}
         for bad in ({"id": "stranger"}, {"minutes": "0"}, {"minutes": "nan"}, {"minutes": "x"}, {"minutes": "9999"},
+                    {"seconds": "4"}, {"seconds": "nan"}, {"seconds": "x"}, {"seconds": "121"},
                     {"style": "x"}, {"library": "P"}, {"library": ""}, {"library": ["E", "P"]}, {"name": "x" * 9999}):
             self.assertEqual(self.fails("/settings", urllib.parse.urlencode({**good, **bad}, True).encode()), 400, bad)
         self.assertEqual(self.group.screens["k1"]["name"], "")

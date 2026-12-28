@@ -3,7 +3,6 @@
 -- arg[1] is this script's folder.
 local ffi = require("ffi")
 local HERE = arg[1]
-local SECONDS = 30 -- for the drawing, and again for the fill
 local LISTEN_EVERY = 5 -- seconds between check-ins while drawing
 local BATTERY_EVERY = 2 * 60 * 60 -- seconds between battery reports
 
@@ -64,9 +63,10 @@ local function unpack_book(body, W, H)
 end
 
 -- Stops early, leaving the drawing unfinished, if interrupted() says so.
-local function draw(screen, body, now, sleep, interrupted)
+local function draw(screen, body, seconds, now, sleep, interrupted)
     local W, H = screen.w, screen.h
     local line, count, cover, only_shading = unpack_book(body, W, H)
+    if not only_shading then seconds = seconds / 2 end -- half for the drawing, half for the shading
     local queue, starts = claim(line, count, W, H)
 
     -- What changed since the last screen update, apart for the top and bottom half: small updates are faster.
@@ -77,7 +77,7 @@ local function draw(screen, body, now, sleep, interrupted)
         local box = 2 * y < H and top or bottom
         box.x0, box.y0, box.x1, box.y1 = math.min(box.x0, x), math.min(box.y0, y), math.max(box.x1, x), math.max(box.y1, y)
     end
-    -- Calls step(i) for each piece of line over `SECONDS`, updating the screen about 10 times a second.
+    -- Calls step(i) for each piece of line over `seconds`, updating the screen about 10 times a second.
     -- Returns true if it was interrupted.
     local listened = now()
     local function animate(mode, step)
@@ -88,7 +88,7 @@ local function draw(screen, body, now, sleep, interrupted)
                 listened = now()
             end
             local tick = now()
-            local target = math.min(count - 1, math.floor((tick - start) / SECONDS * (count - 1)) + 1)
+            local target = math.min(count - 1, math.floor((tick - start) / seconds * (count - 1)) + 1)
             clear(top) clear(bottom)
             while i <= target do
                 step(i)
@@ -125,7 +125,8 @@ local function draw(screen, body, now, sleep, interrupted)
 end
 
 -- Draws book after book until sleep() raises an error, which is how a tap closes the app.
--- get(options) returns a book ("" if there is nothing new) and the seconds until the next check-in, or nil and what went wrong.
+-- get(options) returns a book ("" if there is nothing new) the seconds until the next check-in and the
+-- seconds to draw for, or nil and what went wrong.
 -- battery() returns the level in percent, or nil. It is reported on opening, then every BATTERY_EVERY.
 local function run(screen, get, now, sleep, say, log, battery)
     local reported
@@ -133,15 +134,15 @@ local function run(screen, get, now, sleep, say, log, battery)
     while true do
         local asked = now()
         local level = (not reported or asked - reported >= BATTERY_EVERY) and battery()
-        local body, wait = get("&w=" .. screen.w .. "&h=" .. screen.h .. new .. (level and "&battery=" .. level or ""))
+        local body, wait, seconds = get("&w=" .. screen.w .. "&h=" .. screen.h .. new .. (level and "&battery=" .. level or ""))
         if body then
             if level then reported = asked end
             new = ""
             while body and body ~= "" do
-                local following, listening = nil, true
-                draw(screen, body, now, sleep, function()
+                local following, listening, _ = nil, true
+                draw(screen, body, seconds or 60, now, sleep, function()
                     if not listening then return false end
-                    following = get("&w=" .. screen.w .. "&h=" .. screen.h .. "&drawing=1")
+                    following, _, seconds = get("&w=" .. screen.w .. "&h=" .. screen.h .. "&drawing=1")
                     if not following then listening, new = false, "&new=1" end -- don't keep stalling the drawing
                     return following and following ~= ""
                 end)
@@ -232,7 +233,7 @@ local function get(size)
     if not ok then return nil, "No answer from the bookshelf. Is Wi-Fi on?" end
     if status == 204 then return "", tonumber(headers.refresh) or 30 end
     if status ~= 200 then return nil, table.concat(parts) end
-    return table.concat(parts), tonumber(headers.refresh) or 30
+    return table.concat(parts), tonumber(headers.refresh) or 30, tonumber(headers["draw-seconds"])
 end
 local function say(text)
     os.execute("./fbink -q -c -m -M -S 3 '" .. text:gsub("[^%w%s.,?-]", "") .. "'")

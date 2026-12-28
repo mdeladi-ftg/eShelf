@@ -17,7 +17,8 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
 // Old tablets have old browsers, so this sticks to JavaScript from before 2015.
 (function () {
   'use strict'
-  var SECONDS = 30, LISTEN_EVERY = 5 // as in bookshelf.lua
+  var color = window.matchMedia && matchMedia('(monochrome)').matches ? 0 : 1 // what the display says it can show
+  var LISTEN_EVERY = 5 // as in bookshelf.lua
   var canvas = document.querySelector('canvas'), message = document.querySelector('p')
   var W, H, context, picture, pixels
   var showing = false, isNew = true, drawing = null, next = null
@@ -38,16 +39,16 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
     pixels = picture.data
   }
 
-  // done(book, seconds until the next check-in): book is null if there is nothing new, undefined if something went wrong.
+  // done(book, seconds until the next check-in, seconds to draw for): book is null if there is nothing new, undefined if something went wrong.
   function ask(options, done) {
     var request = new XMLHttpRequest()
-    request.open('GET', '/next?gaps=1&id=' + id + '&w=' + W + '&h=' + H + options)
+    request.open('GET', '/next?gaps=1&color=' + color + '&id=' + id + '&w=' + W + '&h=' + H + options)
     request.responseType = 'arraybuffer'
     request.timeout = 20000
     request.onload = function () {
       var wait = Number(request.getResponseHeader('Refresh')) || 30
       if (request.status === 204) return done(null, wait)
-      if (request.status === 200) return done(request.response, wait)
+      if (request.status === 200) return done(request.response, wait, Number(request.getResponseHeader('Draw-Seconds')) || 60)
       failed(request.status === 503 ? String.fromCharCode.apply(null, new Uint8Array(request.response)) : 'The server had a problem.')
     }
     request.onerror = request.ontimeout = function () { failed('No answer from the bookshelf server.') }
@@ -92,20 +93,22 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
     for (var k = 0; k < steps; k++) visit(Math.floor(x + dx * k / steps), Math.floor(y + dy * k / steps))
   }
 
-  function draw(book, finished) {
+  function draw(book, seconds, finished) {
     var points = new DataView(book).getInt32(0, true), filling = points < 0 // no drawing, only shading
+    if (!filling) seconds /= 2 // half for the drawing, half for the shading
     points = Math.abs(points)
     var count = points - 1 // steps from one point to the next
     var line = new Int16Array(book, 4, points * 2), cover = new Uint8Array(book, 4 + points * 4)
+    var inColor = cover.length === 3 * W * H
     var groups = claim(line, count), i = 0, start = Date.now(), listened = start
     var x0, y0, x1, y1
-    function set(x, y, gray) {
+    function set(x, y, r, g, b) {
       if (x >= W || y >= H) return
       var p = 4 * (y * W + x)
-      pixels[p] = pixels[p + 1] = pixels[p + 2] = gray
+      pixels[p] = r; pixels[p + 1] = g; pixels[p + 2] = b
       x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y)
     }
-    function ink(x, y) { set(x, y, 0); set(x + 1, y, 0); set(x, y + 1, 0); set(x + 1, y + 1, 0) }
+    function ink(x, y) { set(x, y, 0, 0, 0); set(x + 1, y, 0, 0, 0); set(x, y + 1, 0, 0, 0); set(x + 1, y + 1, 0, 0, 0) }
     for (var p = 0; p < pixels.length; p++) pixels[p] = 255
     context.putImageData(picture, 0, 0)
     message.textContent = ''
@@ -113,7 +116,7 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
     var mine = drawing = {}
     function frame() {
       if (drawing !== mine) return // another drawing took over
-      var now = Date.now(), target = Math.min(count, Math.floor((now - start) / 1000 / SECONDS * count) + 1)
+      var now = Date.now(), target = Math.min(count, Math.floor((now - start) / 1000 / seconds * count) + 1)
       x0 = W; y0 = H; x1 = y1 = -1
       for (; i < target; i++) {
         if (!filling) walk(line, i, ink)
@@ -121,7 +124,8 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
           var owner = count - 1 - i
           for (var q = groups.starts[owner]; q < groups.starts[owner + 1]; q++) {
             var at = groups.pixels[q], x = at % W
-            set(x, (at - x) / W, cover[at])
+            var c = inColor ? 3 * at : at, step = inColor ? 1 : 0
+            set(x, (at - x) / W, cover[c], cover[c + step], cover[c + 2 * step])
           }
         }
       }
@@ -132,9 +136,9 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
       }
       if (now - listened >= LISTEN_EVERY * 1000) {
         listened = Infinity
-        ask('&drawing=1', function (book) {
+        ask('&drawing=1', function (book, wait, seconds) {
           if (drawing !== mine) return
-          if (book) return draw(book, finished)
+          if (book) return draw(book, seconds, finished)
           if (book === undefined) isNew = true
           else listened = Date.now()
         })
@@ -146,12 +150,12 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
 
   function checkIn() {
     clearTimeout(next)
-    ask(isNew ? '&new=1' : '', function (book, wait) {
+    ask(isNew ? '&new=1' : '', function (book, wait, seconds) {
       isNew = book === undefined
       next = setTimeout(checkIn, wait * 1000)
       if (book) {
         clearTimeout(next)
-        draw(book, checkIn)
+        draw(book, seconds, checkIn)
       }
     })
   }

@@ -6,7 +6,7 @@ from PIL import Image, ImageFilter, ImageOps
 
 # To add a style, name it here, then either draw it in draw() or add it to REVEALS.
 STYLES = {"line": "One line", "sketch": "Sketch", "dots": "Dots", "curtain": "Top and bottom", "tiles": "Tiles",
-          "spiral": "Spiral", "picture": "Just the picture"}
+          "spiral": "Spiral", "picture": "Just the picture", "random": "Random"}
 
 
 def scatter(image, count, in_white=0.002):

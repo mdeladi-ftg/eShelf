@@ -6,12 +6,15 @@ GET /cover/...                a small cover, for the control page
 GET /next?id=...&w=...&h=...  a screen checking in. When its book is due it gets a new one, in its own size:
                               how many points there are (4 bytes, negative to skip
                               the drawing and go straight to the shading), the points to draw in order (x and y, 2 bytes
-                              each, -1 for a gap in the line), then the cover (1 byte a pixel, in gray).
-                              Otherwise it gets 204, nothing new. Refresh says when to check in again, in seconds.
+                              each, -1 for a gap in the line), then the cover (1 byte a pixel in gray, or
+                              3 in color).
+                              Otherwise it gets 204, nothing new. Refresh says when to check in again, in seconds,
+                              and Draw-Seconds how long to take from a blank screen to the finished cover.
       &new=1                  it wants a book right away
       &drawing=1              it is still drawing, so only the Next book button or a change of libraries matters
       &battery=87             its battery, in percent
       &gaps=1                 it understands gaps in the line
+      &color=1                it can show color. With 0 it starts in gray, but can be switched on the control page
 GET /bye?id=...               a screen closing
 POST /settings                saves one screen's settings, from the control page
 POST /skip                    gives one screen its next book early, from the control page
@@ -44,7 +47,8 @@ HERE = Path(__file__).parent
 STATE = Path(os.environ.get("STATE_DIRECTORY", HERE))  # systemd sets this
 PORT = 8400
 CHECK_IN = 5  # seconds
-DRAWN = set(etch.STYLES) - set(etch.REVEALS) - {"picture"}  # the styles that need a drawing made ahead of time
+DRAW_SECONDS = 60  # until changed on the control page
+DRAWN = set(etch.STYLES) - set(etch.REVEALS) - {"picture", "random"}  # the styles that need a drawing made ahead of time
 GAP = 65535  # stands for a gap in a saved drawing
 GONE = 600  # a screen not heard from for this many seconds has left
 
@@ -70,12 +74,12 @@ class Shelf:
                                           "version": i["updatedAt"]}
         return libraries, books
 
-    def cover(self, book_id, width):
+    def cover(self, book_id, width, color=False):
         """The cover image, or None if it is gone or unreadable."""
         try:
             # Ask by width: given only a height, Audiobookshelf squeezes the cover to 400 wide.
             data = self.get(f"/api/items/{book_id}/cover?width={width}&format=jpeg")
-            return Image.open(io.BytesIO(data)).convert("L")
+            return Image.open(io.BytesIO(data)).convert("RGB" if color else "L")
         except urllib.error.HTTPError as e:
             if e.code != 404:
                 raise
@@ -84,14 +88,17 @@ class Shelf:
 
 
 def fit(cover, w, h):
-    """The cover in gray at the biggest size that fits, and where its top left corner goes."""
-    cover = ImageOps.autocontrast(ImageOps.contain(cover, (w, h), Image.Resampling.LANCZOS), cutoff=1)
+    """The cover at the biggest size that fits, and where its top left corner goes."""
+    cover = ImageOps.autocontrast(ImageOps.contain(cover, (w, h), Image.Resampling.LANCZOS), cutoff=1, preserve_tone=True)
     return cover, ((w - cover.width) // 2, (h - cover.height) // 2)
 
 
-def style_of(k):
+def styles_of(k):
+    """The styles this screen can get next."""
     style = k.get("style", "line")
-    return style if style in ("line", "picture") or k.get("gaps") else "line"
+    if not k.get("gaps"):
+        return ["picture" if style == "picture" else "line"]
+    return [s for s in etch.STYLES if s not in ("picture", "random")] if style == "random" else [style]
 
 
 class Group:
@@ -131,10 +138,10 @@ class Group:
         self.changed.clear()
         self.libraries, self.books = self.shelf.books()
         with self.lock:
-            setups = [(self.libraries_of(k), style_of(k)) for k in ({"libraries": []}, *self.screens.values())]
+            setups = [(self.libraries_of(k), styles_of(k)) for k in ({"libraries": []}, *self.screens.values())]
         # shortcut: about 180 KB a drawing and 10 seconds to make one, so limit how many are kept for libraries of thousands
         missing = [(b, style) for b, style in dict.fromkeys(
-            (b, style) for libraries, style in setups if style in DRAWN
+            (b, style) for libraries, styles in setups for style in styles if style in DRAWN
             for b, about in self.books.items() if about["library"] in libraries) if not self.file(b, style).exists()]
         self.waiting = len(missing)
         for book, style in missing:
@@ -155,13 +162,15 @@ class Group:
         return ([id for id in k["libraries"] if id in self.libraries]
                 or [id for id, name in self.libraries.items() if name.lower() == self.library.lower()])
 
-    def check_in(self, id, new, drawing=False, battery=None, gaps=False):
+    def check_in(self, id, new, drawing=False, battery=None, gaps=False, color=None):
         """The book this screen should draw now, its cover and how to draw it, or None if it should keep what it has."""
         with self.lock:
             now = time.time()
             k = self.screens.setdefault(id, {"name": "", "minutes": self.minutes, "libraries": [], "shown": [],
                                              "here": False, "book": None, "before": None, "since": 0})
-            k.update(here=True, seen=now, gaps=gaps)
+            k.update(here=True, seen=now, gaps=gaps, can_color=color is not None)
+            if color is not None:
+                k.setdefault("color", color != "0")
             if battery is not None:
                 k.update(battery=battery, battery_at=now)
             if not new:
@@ -181,14 +190,15 @@ class Group:
                      for b in (other["book"], other["before"]) if b in self.books}
             free = [b for b, about in self.books.items() if about["library"] in libraries and b != k["book"]
                     and same(b) not in taken]
-            style = style_of(k)
-            ready = {b for b in free if style not in DRAWN or self.file(b, style).exists()}
+            ready = {s: {b for b in free if s not in DRAWN or self.file(b, s).exists()} for s in styles_of(k)}
+            # with several styles, one that has something ready, and not the one from last time
+            style = max(ready, key=lambda s: (bool(ready[s]), s != k.get("drew"), random.random()))
             k["shown"] = [b for b in k["shown"] if b in self.books]
-            free.sort(key=lambda b: (b not in ready, k["shown"].index(b) if b in k["shown"] else -1, random.random()))  # longest ago first
+            free.sort(key=lambda b: (b not in ready[style], k["shown"].index(b) if b in k["shown"] else -1, random.random()))  # longest ago first
             if new and mine["library"] in libraries:
                 free.append(k["book"])
             for book in free:
-                cover = self.shelf.cover(book, 1200)
+                cover = self.shelf.cover(book, 1200, k["can_color"] and k["color"])
                 if cover:
                     break
             else:
@@ -198,7 +208,7 @@ class Group:
                 return None
             if book != k["book"]:
                 k["before"] = k["before"] or k["book"]  # still on the screen until this one arrives
-            k.update(book=book, since=now, shown=[b for b in k["shown"] if b != book] + [book])
+            k.update(book=book, since=now, drew=style, shown=[b for b in k["shown"] if b != book] + [book])
             self.save()
             return book, cover, style
 
@@ -220,18 +230,22 @@ class Group:
             if self.screens[id]["book"] == book:
                 self.screens[id]["skip"] = True  # it finds out when it next checks in
 
-    def set(self, id, name, minutes, libraries, style):
+    def set(self, id, name, minutes, seconds, libraries, style, color):
         with self.lock:
-            minutes = float(minutes)
+            minutes, seconds = float(minutes), float(seconds)
             if id not in self.screens or not libraries or not set(libraries) <= set(self.libraries) or style not in etch.STYLES or not 1 <= minutes <= 1440:
                 raise ValueError("Those settings don't work. Pick at least one library, and 1 to 1440 minutes.")
-            self.screens[id].update(name=" ".join(name.split())[:40], minutes=minutes, libraries=libraries, style=style)
+            if not 5 <= seconds <= minutes * 60:
+                raise ValueError("Drawing has to take at least 5 seconds, and no longer than the time each book is up.")
+            self.screens[id].update(name=" ".join(name.split())[:40], minutes=minutes, seconds=seconds, libraries=libraries, style=style)
+            if self.screens[id].get("can_color"):  # otherwise the page doesn't ask
+                self.screens[id]["color"] = color
             self.save()
         self.changed.set()
 
     def drawing(self, book, cover, style, w, h):
         cover, corner = fit(cover, w, h)
-        screen = Image.new("L", (w, h), 255)
+        screen = Image.new(cover.mode, (w, h), "white")
         screen.paste(cover, corner)
         line = np.zeros((2, 2), "<i2")  # next to nothing to draw, so the picture comes up at once
         if style in etch.REVEALS:
@@ -240,8 +254,10 @@ class Group:
             points = np.frombuffer(self.file(book, style).read_bytes(), "<u2").reshape(-1, 2)
             line = np.clip(points / (GAP - 1) * cover.size + corner, 0, (w - 1, h - 1)).astype("<i2")
             line[points[:, 0] == GAP] = -1
-        grays = np.round(np.asarray(screen) / 17).astype(np.uint8) * 17  # the 16 that e-ink has
-        return (-len(line) if style in etch.REVEALS else len(line)).to_bytes(4, "little", signed=True) + line.tobytes() + grays.tobytes()
+        pixels = np.asarray(screen)
+        if screen.mode == "L":
+            pixels = np.round(pixels / 17).astype(np.uint8) * 17  # the 16 grays that e-ink has
+        return (-len(line) if style in etch.REVEALS else len(line)).to_bytes(4, "little", signed=True) + line.tobytes() + pixels.tobytes()
 
 
 STYLE = """
@@ -261,6 +277,7 @@ li { background: var(--card); border-radius: 20px; padding: 24px; display: grid;
 .reader { background: #26292c; border-radius: 12px; padding: 11px 11px 26px; box-shadow: 0 10px 24px -12px #0009 }
 .screen { background: #e4e4df; aspect-ratio: 3/4; border-radius: 2px; overflow: hidden }
 img { display: block; width: 100%; height: 100%; object-fit: contain; filter: grayscale(1); mix-blend-mode: multiply }
+.color img { filter: none; mix-blend-mode: normal }
 form { min-width: 0 }
 input, button { font: inherit; color: inherit }
 .name { width: calc(100% + 16px); margin-left: -8px; padding: 2px 7px; font-size: 22px; font-weight: 650; letter-spacing: -.01em; background: none; border: 1px solid transparent; border-radius: 8px }
@@ -336,7 +353,7 @@ def control_page(group):
         elif not about:
             state, trouble, next_book = "Waiting", " trouble", "No free book in these libraries"
         else:
-            state = "Switching" if switching else "Drawing now" if shown < (5 if style_of(k) == "picture" else 35 if style_of(k) in etch.REVEALS else 65) else "Showing the finished cover"
+            state = "Switching" if switching else "Drawing now" if shown < 5 + (k.get("drew") != "picture" and k.get("seconds", DRAW_SECONDS)) else "Showing the finished cover"
         battery = ""
         if "battery" in k:
             minutes = (now - k["battery_at"]) / 60
@@ -346,9 +363,12 @@ def control_page(group):
         chosen = group.libraries_of(k)
         options = "".join(f'<label><input type="checkbox" name="library" value="{html.escape(i)}"{" checked" if i in chosen else ""}>{html.escape(name)}</label>'
                           for i, name in group.libraries.items())
+        in_color = k.get("can_color") and k["color"]
+        color = f"""<fieldset><legend>Color, from the next book</legend>
+<label><input type="checkbox" name="color"{" checked" if in_color else ""}>In color</label></fieldset>""" if k.get("can_color") else ""
         styles = "".join(f'<label><input type="radio" name="style" value="{i}"{" checked" if i == k.get("style", "line") else ""}>{name}</label>'
                          for i, name in etch.STYLES.items())
-        cards += f"""<li><div><div class="reader"><div class="screen">{cover}</div></div>
+        cards += f"""<li><div><div class="reader"><div class="screen{" color" if in_color else ""}">{cover}</div></div>
 <form method="post" action="/skip"><input type="hidden" name="id" value="{id}"><input type="hidden" name="book" value="{k["book"] or ""}"><button class="skip"{" disabled" if switching or not about else ""}>{"Switching…" if switching else "Next book"}</button></form>{battery}</div>
 <form method="post" action="/settings"><input type="hidden" name="id" value="{id}">
 <input class="name" name="name" value="{html.escape(k["name"])}" placeholder="Screen {n}" aria-label="Name for screen {n}" maxlength="40" autocomplete="off">
@@ -356,8 +376,9 @@ def control_page(group):
 <p class="state{trouble}{" switching" if switching else ""}">{state}</p><p class="next">{next_book}</p>
 <div class="bar"><i style="animation-duration:{period:.0f}s;animation-delay:-{shown:.0f}s"></i></div>
 <fieldset><legend>Libraries</legend>{options}</fieldset>
-<fieldset><legend>Drawing, from the next book</legend>{styles}</fieldset>
+<fieldset><legend>Drawing, from the next book</legend>{styles}</fieldset>{color}
 <label class="every">New book every <input name="minutes" type="number" min="1" max="1440" step="any" value="{k["minutes"]:g}" required autocomplete="off"> minutes</label>
+<label class="every">Finish drawing in <input name="seconds" type="number" min="5" max="86400" step="any" value="{k.get("seconds", DRAW_SECONDS):g}" required autocomplete="off"> seconds</label>
 <div class="save"><button class="main">Save</button><button type="reset">Cancel</button></div></form></li>"""
     note = f"{len(here)} screen{'' if len(here) == 1 else 's'} connected."
     if not here:
@@ -399,26 +420,26 @@ class Handler(BaseHTTPRequestHandler):
         try:
             battery = asked.get("battery", "")
             battery = int(battery) if re.fullmatch(r"[0-9]{1,2}|100", battery) else None
-            found = group.check_in(id, "new" in asked, "drawing" in asked, battery, "gaps" in asked)
+            found = group.check_in(id, "new" in asked, "drawing" in asked, battery, "gaps" in asked, asked.get("color"))
             if not found:
                 return self.reply(204, None, b"", group.next_check(id))
             body = group.drawing(*found, int(w), int(h))
         except (OSError, LookupError, ValueError) as e:  # the screen keeps its cover on any error
             self.log_error("%s", e)
             return self.reply(503, "text/plain", str(e).encode(), CHECK_IN)
-        self.reply(200, "application/octet-stream", body, group.next_check(id))
+        self.reply(200, "application/octet-stream", body, group.next_check(id), seconds=group.screens[id].get("seconds", DRAW_SECONDS))
 
     def do_POST(self):
         length = self.headers["Content-Length"] or ""
         if self.path not in ("/settings", "/skip") or not re.fullmatch(r"[0-9]{1,4}", length):
             return self.reply(400, "text/plain", b"Bad request")
         form = urllib.parse.parse_qs(self.rfile.read(int(length)).decode(errors="replace"))
-        id, name, minutes, style = (form.get(field, [""])[0] for field in ("id", "name", "minutes", "style"))
+        id, name, minutes, seconds, style = (form.get(field, [""])[0] for field in ("id", "name", "minutes", "seconds", "style"))
         try:
             if self.path == "/skip":
                 self.server.group.skip(id, form.get("book", [""])[0])
             else:
-                self.server.group.set(id, name, minutes, form.get("library", []), style)
+                self.server.group.set(id, name, minutes, seconds, form.get("library", []), style, "color" in form)
         except ValueError as e:
             return self.reply(400, "text/plain", str(e).encode())
         self.send_response(303)
@@ -426,7 +447,7 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Length", "0")
         self.end_headers()
 
-    def reply(self, status, kind, body, wait=None, cache="no-store"):
+    def reply(self, status, kind, body, wait=None, cache="no-store", seconds=None):
         self.send_response(status)
         if kind:
             self.send_header("Content-Type", kind)
@@ -434,6 +455,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", cache)
         if wait:
             self.send_header("Refresh", str(wait))
+        if seconds:
+            self.send_header("Draw-Seconds", f"{seconds:g}")
         self.end_headers()
         self.wfile.write(body)
 

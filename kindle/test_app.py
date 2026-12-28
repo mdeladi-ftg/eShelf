@@ -25,7 +25,8 @@ app, url = ts.start(server.Handler)
 app.group = server.Group(server.Shelf(address, "s3cret"), "Ebooks", 2)
 app.group.refresh()
 app.group.screens["k1"] = {"name": "", "minutes": 2, "libraries": [], "shown": [], "here": False, "book": None, "before": None, "since": 0,
-                           "style": sys.argv[1], "gaps": True, "seen": 0}
+                           "style": sys.argv[1], "gaps": True, "seen": 0,
+                           "seconds": 30 if sys.argv[1] in etch.REVEALS else 60}
 app.group.refresh()
 
 lua = lupa.LuaRuntime(encoding=None, unpack_returned_tuples=True)
@@ -47,7 +48,7 @@ def get(size):
     with urllib.request.urlopen(f"{url}/next?gaps=1&id=k1{size}{'&new=1' * new}", timeout=10) as r:
         body = r.read()
         covers.append(body[-W * H:])
-        return body, int(r.headers["Refresh"])
+        return body, int(r.headers["Refresh"]), float(r.headers["Draw-Seconds"])
 
 
 test = lua.execute(b'''

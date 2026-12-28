@@ -6,9 +6,10 @@ your [Audiobookshelf](https://www.audiobookshelf.org) library, slowly, then move
 ![Four of the drawing styles, part way through](docs/styles.png)
 
 - Use as many screens as you like. No two show the same book at the same time.
-- Each screen has its own name, libraries, timing and drawing style, set from a control page.
+- Each screen has its own name, libraries, timing, drawing speed and style, set from a control page.
+- In color on color tablets, or in black and white like e-ink if you prefer.
 - Seven styles: one unbroken line, a pencil sketch, dots, closing in from the top and bottom, tiles, a spiral, or just
-  the picture.
+  the picture. Or let it pick a different one for each book.
 
 ## What you need
 
@@ -73,7 +74,7 @@ If something goes wrong, look in `log.txt` and `errors.txt` in that same folder.
 ## 3. Set them up
 
 Each screen shows up on the control page within a few seconds. Click its name to rename it, and pick its libraries,
-drawing style and timing. **Next book** changes the cover right away.
+drawing style and timing: how long each book stays, and how long the drawing takes. **Next book** changes the cover right away.
 
 - A new screen shows plain pictures until its first drawings are ready, about 10 seconds a book.
 - Libraries need more books than there are screens showing them. If they run out, a screen keeps the book it has.
