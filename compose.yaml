@@ -1,5 +1,5 @@
 services:
-  bookshelf:
+  eshelf:
     build: .
     restart: unless-stopped
     ports: ["8400:8400"]

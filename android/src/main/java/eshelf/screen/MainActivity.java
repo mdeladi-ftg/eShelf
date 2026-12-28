@@ -1,4 +1,4 @@
-package bookshelf.screen;
+package eshelf.screen;
 
 import android.app.Activity;
 import android.app.AlertDialog;
@@ -82,7 +82,7 @@ public class MainActivity extends Activity {
         address.setText(saved.getString("server", ""));
         address.setSelectAllOnFocus(true);
         AlertDialog ask = new AlertDialog.Builder(this)
-                .setTitle("Bookshelf server address")
+                .setTitle("eShelf server address")
                 .setCancelable(saved.contains("server"))
                 .setPositiveButton("Save", (dialog, button) -> {
                     String server = address.getText().toString().trim().replaceAll("/+(screen/*)?$", "");
@@ -95,7 +95,7 @@ public class MainActivity extends Activity {
                     web.removeCallbacks(open);
                     open.run();
                 })
-                .setNegativeButton("Close Bookshelf", (dialog, button) -> finish())
+                .setNegativeButton("Close eShelf", (dialog, button) -> finish())
                 .create();
         int margin = Math.round(22 * getResources().getDisplayMetrics().density);
         ask.setView(address, margin, 0, margin, 0);

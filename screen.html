@@ -4,7 +4,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<title>Bookshelf screen</title>
+<title>eShelf screen</title>
 <style>
 html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; color: #222 }
 canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100% }
@@ -13,12 +13,12 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
 <canvas></canvas>
 <p role="status">Getting a book&hellip;</p>
 <script>
-// Turns any browser into a screen. Does the same as kindle/bookshelf/bookshelf.lua.
+// Turns any browser into a screen. Does the same as kindle/eshelf/eshelf.lua.
 // Old tablets have old browsers, so this sticks to JavaScript from before 2015.
 (function () {
   'use strict'
   var color = window.matchMedia && matchMedia('(monochrome)').matches ? 0 : 1 // what the display says it can show
-  var LISTEN_EVERY = 5 // as in bookshelf.lua
+  var LISTEN_EVERY = 5 // as in eshelf.lua
   var canvas = document.querySelector('canvas'), message = document.querySelector('p')
   var W, H, context, picture, pixels
   var showing = false, isNew = true, drawing = null, next = null
@@ -70,7 +70,7 @@ p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; fon
       if (request.status === 200) return done(request.response, wait, Number(request.getResponseHeader('Draw-Seconds')) || 60)
       failed(request.status === 503 ? String.fromCharCode.apply(null, new Uint8Array(request.response)) : 'The server had a problem.')
     }
-    request.onerror = request.ontimeout = function () { failed('No answer from the bookshelf server.') }
+    request.onerror = request.ontimeout = function () { failed('No answer from the eShelf server.') }
     function failed(why) {
       if (!showing) message.textContent = why // once a cover is up, it stays up
       done(undefined, 30)

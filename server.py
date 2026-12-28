@@ -1,4 +1,4 @@
-"""Bookshelf: old Kindles and tablets that draw the covers of your Audiobookshelf books.
+"""eShelf: old Kindles and tablets that draw the covers of your Audiobookshelf books.
 
 GET /                         the control page: every screen in the group, and its settings
 GET /screen                   turns any browser into a screen
@@ -349,7 +349,7 @@ async function refresh() {
   try {
     const page = new DOMParser().parseFromString(await (await fetch("/")).text(), "text/html")
     if (!editing && !document.activeElement.form) document.querySelector("main").replaceWith(page.querySelector("main"))
-  } catch { document.querySelector("header p").textContent = "Can't reach the bookshelf server. Trying again." }
+  } catch { document.querySelector("header p").textContent = "Can't reach the eShelf server. Trying again." }
 }
 // Often while a screen is switching books, so the new one shows up right away.
 (async function loop() {
@@ -415,12 +415,12 @@ def control_page(group):
 <div class="save"><button class="main">Save</button><button type="reset">Cancel</button></div></form></li>"""
     note = f"{len(here)} screen{'' if len(here) == 1 else 's'} connected."
     if not here:
-        note += ' Open Bookshelf on a Kindle, or <a href="/screen">this page</a> on a tablet, and it will appear here.'
+        note += ' Open eShelf on a Kindle, or <a href="/screen">this page</a> on a tablet, and it will appear here.'
     if group.waiting:
         note += f" Getting {group.waiting} new drawing{'' if group.waiting == 1 else 's'} ready."
     return f"""<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width">
-<title>Bookshelf</title><style>{STYLE}</style>
-<main><header><h1>Bookshelf</h1><p>{note}</p></header><ul>{cards}</ul><footer>Free software: <a href="/source" download="bookshelf.zip">get the source code</a> (AGPL 3.0)</footer></main><script>{SCRIPT}</script></html>"""
+<title>eShelf</title><style>{STYLE}</style>
+<main><header><h1>eShelf</h1><p>{note}</p></header><ul>{cards}</ul><footer>Free software: <a href="/source" download="eshelf.zip">get the source code</a> (AGPL 3.0)</footer></main><script>{SCRIPT}</script></html>"""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -444,7 +444,7 @@ class Handler(BaseHTTPRequestHandler):
             with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
                 for name in SOURCE:
                     if (HERE / name).exists():
-                        z.write(HERE / name, "bookshelf/" + name)
+                        z.write(HERE / name, "eshelf/" + name)
             return self.reply(200, "application/zip", out.getvalue())
         if address.path not in ("/next", "/bye"):
             return self.reply(404, "text/plain", b"Not found")

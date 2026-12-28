@@ -1,6 +1,6 @@
 #!/bin/sh
 # Pauses the normal Kindle screen, runs the app, and always puts things back. Same steps as KOReader's.
-HERE=/mnt/us/bookshelf
+HERE=/mnt/us/eshelf
 # Kindle software updates could undo the jailbreak, so hold them off while the app keeps Wi-Fi busy.
 UPDATERS="otav3 otaupd"
 restore() {
@@ -17,4 +17,4 @@ lipc-set-prop com.lab126.powerd preventScreenSaver 1
 lipc-set-prop com.lab126.pillow disableEnablePillow disable
 killall -STOP awesome
 for job in $UPDATERS; do stop "$job"; done
-cd /mnt/us/koreader && ./luajit "$HERE/bookshelf.lua" "$HERE" >"$HERE/errors.txt" 2>&1
+cd /mnt/us/koreader && ./luajit "$HERE/eshelf.lua" "$HERE" >"$HERE/errors.txt" 2>&1

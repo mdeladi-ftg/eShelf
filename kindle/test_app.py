@@ -53,7 +53,7 @@ def get(size):
 
 test = lua.execute(b'''
 return function(app, get, cover_of, id_file, instant, reveal)
-    BOOKSHELF_TEST = true
+    ESHELF_TEST = true
     arg = { "unused" }
     local ffi = require("ffi")
     local run, is_press, kindle_id = dofile(app)
@@ -146,7 +146,7 @@ return function(app, get, cover_of, id_file, instant, reveal)
     assert(not bad, "a broken book should be refused")
 end
 ''')
-test(str(Path(__file__).parent / "bookshelf/bookshelf.lua").replace("\\", "/").encode(), get,
+test(str(Path(__file__).parent / "eshelf/eshelf.lua").replace("\\", "/").encode(), get,
      lambda: covers[-1] if covers else None,
      str(Path(folder.name) / "id.txt").replace("\\", "/").encode(), sys.argv[1] == "picture", sys.argv[1] in etch.REVEALS)
 print(f"{sys.argv[1]} ok: joins, draws exact covers, checks in on time, skips to the next book mid-drawing, reports its battery, keeps its ID, survives the server being down, and a tap closes it")

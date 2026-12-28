@@ -162,7 +162,7 @@ class Test(unittest.TestCase):
         self.assertIn('href="/source"', self.get("/").decode())
         with zipfile.ZipFile(io.BytesIO(self.get("/source"))) as z:
             self.assertEqual({Path(n).name for n in z.namelist()}, set(server.SOURCE))
-            self.assertEqual(z.read("bookshelf/server.py"), Path(server.__file__).read_bytes())
+            self.assertEqual(z.read("eshelf/server.py"), Path(server.__file__).read_bytes())
 
     def test_drawing_styles(self):
         def points(options="&gaps=1"):

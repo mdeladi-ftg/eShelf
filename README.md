@@ -1,4 +1,4 @@
-# Bookshelf
+# eShelf
 
 Give an old Kindle or tablet a second life as a picture frame for your books. Each screen draws the cover of a book from
 your [Audiobookshelf](https://www.audiobookshelf.org) library, slowly, then moves on to another one.
@@ -14,7 +14,7 @@ your [Audiobookshelf](https://www.audiobookshelf.org) library, slowly, then move
 ## What you need
 
 - An Audiobookshelf server with some books in it.
-- Something that is always on to run the Bookshelf server, such as a NAS or a Raspberry Pi.
+- Something that is always on to run the eShelf server, such as a NAS or a Raspberry Pi.
 - Old screens:
 
 | Screen | How it joins | Tested on |
@@ -41,7 +41,7 @@ pip install -r requirements.txt
 python server.py
 ```
 
-On Linux, `bookshelf.service` keeps it running without Docker.
+On Linux, `eshelf.service` keeps it running without Docker.
 
 Open `http://your-server:8400`. That's the control page.
 
@@ -66,7 +66,7 @@ cd android
 gradle assembleDebug
 ```
 
-Install `android/build/outputs/apk/debug/bookshelf-debug.apk`, open **Bookshelf**, and type your server's address. Go back
+Install `android/build/outputs/apk/debug/eshelf-debug.apk`, open **eShelf**, and type your server's address. Go back
 to change the address or close the app.
 
 ### A Kindle
@@ -74,15 +74,15 @@ to change the address or close the app.
 You need a [jailbroken](https://kindlemodding.org) Kindle with KOReader installed, because the app borrows KOReader's
 screen code. Jailbreaking is at your own risk, and a Kindle software update can undo it.
 
-1. Put your server's address in `kindle/bookshelf/server.txt`.
-2. Connect the Kindle to your computer. Copy the `kindle/bookshelf` folder to the top level of the Kindle, and
-   `kindle/documents/Bookshelf.sh` into its `documents` folder.
-3. Eject it, connect it to Wi-Fi, and open **Bookshelf** from your library.
+1. Put your server's address in `kindle/eshelf/server.txt`.
+2. Connect the Kindle to your computer. Copy the `kindle/eshelf` folder to the top level of the Kindle, and
+   `kindle/documents/eShelf.sh` into its `documents` folder.
+3. Eject it, connect it to Wi-Fi, and open **eShelf** from your library.
 
 Tap anywhere, or press the power button, to close it. If it ever gets stuck, hold the power button for 40 seconds.
 
 The Kindle stays awake while the app is open, so keep it plugged in. The first time it runs, it makes `id.txt` in the
-`bookshelf` folder. Don't copy that file to another Kindle, or the server will mistake one for the other.
+`eshelf` folder. Don't copy that file to another Kindle, or the server will mistake one for the other.
 
 If something goes wrong, look in `log.txt` and `errors.txt` in that same folder.
 
@@ -111,6 +111,6 @@ python kindle/test_app.py sketch
 
 ## License
 
-Copyright (C) 2026 the Bookshelf contributors. Free to use, change and share under the
+Copyright (C) 2026 the eShelf contributors. Free to use, change and share under the
 [GNU AGPL, version 3](LICENSE). If you share a changed version, or let other people use one over a network, you have to
 share its source code too.

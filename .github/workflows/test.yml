@@ -28,8 +28,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: docker build -t bookshelf .
-      - run: docker run --rm bookshelf 2>&1 | grep "Fill in address" # starts, and asks for settings
+      - run: docker build -t eshelf .
+      - run: docker run --rm eshelf 2>&1 | grep "Fill in address" # starts, and asks for settings
   android:
     runs-on: ubuntu-latest
     steps:

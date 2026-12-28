@@ -1,7 +1,7 @@
 plugins { id 'com.android.application' version '8.7.3' }
 
 android {
-    namespace 'bookshelf.screen'
+    namespace 'eshelf.screen'
     compileSdk 34
     defaultConfig {
         minSdk 19 // Android 4.4, for old tablets

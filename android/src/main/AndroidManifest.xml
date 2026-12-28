@@ -3,7 +3,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- No backups: a copy on another device would bring this one's screen ID with it. -->
     <application
-        android:label="Bookshelf"
+        android:label="eShelf"
         android:icon="@drawable/icon"
         android:theme="@android:style/Theme.DeviceDefault.Light.NoActionBar"
         android:allowBackup="false"

@@ -1,4 +1,4 @@
--- Bookshelf: gets a book from the server, draws its cover point by point, then goes back over the points to
+-- eShelf: gets a book from the server, draws its cover point by point, then goes back over the points to
 -- fill in the shading. Runs from the koreader folder, whose screen and network code it borrows.
 -- arg[1] is this script's folder.
 local ffi = require("ffi")
@@ -177,7 +177,7 @@ local function kindle_id(path)
     return id
 end
 
-if BOOKSHELF_TEST then return run, is_press, kindle_id end -- lets the PC test run it on a pretend screen
+if ESHELF_TEST then return run, is_press, kindle_id end -- lets the PC test run it on a pretend screen
 
 require("setupkoenv")
 require("ffi/posix_h")
@@ -230,7 +230,7 @@ local id = kindle_id(HERE .. "/id.txt")
 local function get(size)
     local parts = {}
     local ok, status, headers = http.request{ url = server .. "/next?gaps=1&id=" .. id .. size, sink = ltn12.sink.table(parts) }
-    if not ok then return nil, "No answer from the bookshelf. Is Wi-Fi on?" end
+    if not ok then return nil, "No answer from the eShelf server. Is Wi-Fi on?" end
     if status == 204 then return "", tonumber(headers.refresh) or 30 end
     if status ~= 200 then return nil, table.concat(parts) end
     return table.concat(parts), tonumber(headers.refresh) or 30, tonumber(headers["draw-seconds"])
