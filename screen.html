@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<title>Bookshelf screen</title>
+<style>
+html, body { margin: 0; height: 100%; overflow: hidden; background: #fff; color: #222 }
+canvas { position: absolute; left: 0; top: 0; width: 100%; height: 100% }
+p { position: absolute; left: 10%; right: 10%; top: 40%; text-align: center; font: 20px sans-serif }
+</style>
+<canvas></canvas>
+<p role="status">Getting a book&hellip;</p>
+<script>
+// Turns any browser into a screen. Does the same as kindle/bookshelf/bookshelf.lua.
+// Old tablets have old browsers, so this sticks to JavaScript from before 2015.
+(function () {
+  'use strict'
+  var SECONDS = 30, LISTEN_EVERY = 5 // as in bookshelf.lua
+  var canvas = document.querySelector('canvas'), message = document.querySelector('p')
+  var W, H, context, picture, pixels
+  var showing = false, isNew = true, drawing = null, next = null
+
+  var id
+  try { id = localStorage.getItem('id') } catch (e) {}
+  if (!/^\w{16}$/.test(id || '')) {
+    id = (Math.random().toString(36) + Math.random().toString(36) + '0000000000000000').replace(/[^a-z0-9]/g, '').slice(0, 16)
+    try { localStorage.setItem('id', id) } catch (e) {}
+  }
+
+  function size() {
+    var scale = Math.min(window.devicePixelRatio || 1, 1600 / Math.max(innerWidth, innerHeight))
+    W = canvas.width = Math.max(300, Math.round(innerWidth * scale))
+    H = canvas.height = Math.max(300, Math.round(innerHeight * scale))
+    context = canvas.getContext('2d')
+    picture = context.createImageData(W, H)
+    pixels = picture.data
+  }
+
+  // done(book, seconds until the next check-in): book is null if there is nothing new, undefined if something went wrong.
+  function ask(options, done) {
+    var request = new XMLHttpRequest()
+    request.open('GET', '/next?gaps=1&id=' + id + '&w=' + W + '&h=' + H + options)
+    request.responseType = 'arraybuffer'
+    request.timeout = 20000
+    request.onload = function () {
+      var wait = Number(request.getResponseHeader('Refresh')) || 30
+      if (request.status === 204) return done(null, wait)
+      if (request.status === 200) return done(request.response, wait)
+      failed(request.status === 503 ? String.fromCharCode.apply(null, new Uint8Array(request.response)) : 'The server had a problem.')
+    }
+    request.onerror = request.ontimeout = function () { failed('No answer from the bookshelf server.') }
+    function failed(why) {
+      if (!showing) message.textContent = why // once a cover is up, it stays up
+      done(undefined, 30)
+    }
+    request.send()
+  }
+
+  // Every pixel belongs to the nearest bit of line: returns the pixels grouped by step, and where each group starts.
+  function claim(line, count) {
+    var owner = new Int32Array(W * H), queue = new Int32Array(W * H), head = 0, tail = 0, i, k, p
+    for (p = 0; p < W * H; p++) owner[p] = -1
+    function take(x, y, i) {
+      if (x >= 0 && y >= 0 && x < W && y < H && owner[y * W + x] < 0) {
+        owner[y * W + x] = i
+        queue[tail++] = y * W + x
+      }
+    }
+    for (i = 0; i < count; i++) walk(line, i, function (x, y) { take(x, y, i) })
+    while (head < tail) {
+      p = queue[head++]
+      var x = p % W, y = (p - x) / W
+      take(x + 1, y, owner[p]); take(x - 1, y, owner[p]); take(x, y + 1, owner[p]); take(x, y - 1, owner[p])
+    }
+    var starts = new Int32Array(count + 1)
+    for (p = 0; p < W * H; p++) starts[owner[p] + 1]++
+    for (i = 1; i <= count; i++) starts[i] += starts[i - 1]
+    var at = new Int32Array(starts)
+    for (p = 0; p < W * H; p++) queue[at[owner[p]]++] = p
+    return { pixels: queue, starts: starts }
+  }
+
+  // Visits each pixel from point i to the next one, or only point i if there is a gap after it.
+  function walk(line, i, visit) {
+    var x = line[2 * i], y = line[2 * i + 1]
+    if (x < 0) return
+    var joined = line[2 * i + 2] >= 0
+    var dx = joined ? line[2 * i + 2] - x : 0, dy = joined ? line[2 * i + 3] - y : 0
+    var steps = Math.max(Math.abs(dx), Math.abs(dy), 1)
+    for (var k = 0; k < steps; k++) visit(Math.floor(x + dx * k / steps), Math.floor(y + dy * k / steps))
+  }
+
+  function draw(book, finished) {
+    var points = new DataView(book).getInt32(0, true), filling = points < 0 // no drawing, only shading
+    points = Math.abs(points)
+    var count = points - 1 // steps from one point to the next
+    var line = new Int16Array(book, 4, points * 2), cover = new Uint8Array(book, 4 + points * 4)
+    var groups = claim(line, count), i = 0, start = Date.now(), listened = start
+    var x0, y0, x1, y1
+    function set(x, y, gray) {
+      if (x >= W || y >= H) return
+      var p = 4 * (y * W + x)
+      pixels[p] = pixels[p + 1] = pixels[p + 2] = gray
+      x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y)
+    }
+    function ink(x, y) { set(x, y, 0); set(x + 1, y, 0); set(x, y + 1, 0); set(x + 1, y + 1, 0) }
+    for (var p = 0; p < pixels.length; p++) pixels[p] = 255
+    context.putImageData(picture, 0, 0)
+    message.textContent = ''
+    showing = true
+    var mine = drawing = {}
+    function frame() {
+      if (drawing !== mine) return // another drawing took over
+      var now = Date.now(), target = Math.min(count, Math.floor((now - start) / 1000 / SECONDS * count) + 1)
+      x0 = W; y0 = H; x1 = y1 = -1
+      for (; i < target; i++) {
+        if (!filling) walk(line, i, ink)
+        else {
+          var owner = count - 1 - i
+          for (var q = groups.starts[owner]; q < groups.starts[owner + 1]; q++) {
+            var at = groups.pixels[q], x = at % W
+            set(x, (at - x) / W, cover[at])
+          }
+        }
+      }
+      if (x1 >= x0) context.putImageData(picture, 0, 0, x0, y0, x1 - x0 + 1, y1 - y0 + 1)
+      if (i >= count) {
+        if (filling) { drawing = null; return finished() }
+        filling = true; i = 0; start = now
+      }
+      if (now - listened >= LISTEN_EVERY * 1000) {
+        listened = Infinity
+        ask('&drawing=1', function (book) {
+          if (drawing !== mine) return
+          if (book) return draw(book, finished)
+          if (book === undefined) isNew = true
+          else listened = Date.now()
+        })
+      }
+      setTimeout(frame, 33)
+    }
+    frame()
+  }
+
+  function checkIn() {
+    clearTimeout(next)
+    ask(isNew ? '&new=1' : '', function (book, wait) {
+      isNew = book === undefined
+      next = setTimeout(checkIn, wait * 1000)
+      if (book) {
+        clearTimeout(next)
+        draw(book, checkIn)
+      }
+    })
+  }
+
+  function restart() {
+    clearTimeout(next)
+    drawing = null
+    isNew = true
+    size()
+    next = setTimeout(checkIn, 500)
+  }
+  var shape = innerWidth + 'x' + innerHeight
+  addEventListener('resize', function () {
+    if (shape === innerWidth + 'x' + innerHeight) return
+    shape = innerWidth + 'x' + innerHeight
+    restart()
+  })
+  addEventListener('pagehide', function () {
+    if (window.fetch) fetch('/bye?id=' + id, { keepalive: true })
+    else new Image().src = '/bye?id=' + id
+  })
+  addEventListener('pageshow', function (e) { if (e.persisted) restart() })
+  addEventListener('click', function () { // full screen needs a tap
+    var page = document.documentElement, full = page.requestFullscreen || page.webkitRequestFullscreen
+    if (full && !document.fullscreenElement && !document.webkitFullscreenElement) full.call(page)
+  })
+  size()
+  checkIn()
+})()
+</script>
+</html>

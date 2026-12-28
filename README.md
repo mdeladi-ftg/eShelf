@@ -1,0 +1,99 @@
+# Bookshelf
+
+Give an old Kindle or tablet a second life as a picture frame for your books. Each screen draws the cover of a book from
+your [Audiobookshelf](https://www.audiobookshelf.org) library, slowly, then moves on to another one.
+
+![Four of the drawing styles, part way through](docs/styles.png)
+
+- Use as many screens as you like. No two show the same book at the same time.
+- Each screen has its own name, libraries, timing and drawing style, set from a control page.
+- Seven styles: one unbroken line, a pencil sketch, dots, closing in from the top and bottom, tiles, a spiral, or just
+  the picture.
+
+## What you need
+
+- An Audiobookshelf server with some books in it.
+- Something that is always on to run the Bookshelf server, such as a NAS or a Raspberry Pi.
+- Old screens:
+
+| Screen | How it joins | Tested on |
+|---|---|---|
+| Tablet, phone or computer | Open a web page | A current desktop browser |
+| Jailbroken Kindle with a touch screen | Install the app | Paperwhite 5 (11th generation) |
+
+Other Kindles should work if [KOReader](https://koreader.rocks) runs on them, but nobody has tried yet. Kindles from
+before 2012 and color Kindles won't. If you try one, please say how it went.
+
+## 1. Start the server
+
+Copy `settings.example.ini` to `settings.ini` and fill in the address and API key of your Audiobookshelf. Then, with Docker:
+
+```
+docker compose up -d
+```
+
+Or with Python 3.10 or newer:
+
+```
+pip install -r requirements.txt
+python server.py
+```
+
+On Linux, `bookshelf.service` keeps it running without Docker.
+
+Open `http://your-server:8400`. That's the control page.
+
+> **Keep it on your home network.** There is no login: anyone who can open the control page can see your covers and change
+> the screens. Don't open port 8400 to the internet.
+
+## 2. Add screens
+
+### A tablet
+
+Open `http://your-server:8400/screen` in its browser and tap the page once to fill the screen. In the tablet's settings,
+turn off the automatic screen lock and keep it plugged in.
+
+### A Kindle
+
+You need a [jailbroken](https://kindlemodding.org) Kindle with KOReader installed, because the app borrows KOReader's
+screen code. Jailbreaking is at your own risk, and a Kindle software update can undo it.
+
+1. Put your server's address in `kindle/bookshelf/server.txt`.
+2. Connect the Kindle to your computer. Copy the `kindle/bookshelf` folder to the top level of the Kindle, and
+   `kindle/documents/Bookshelf.sh` into its `documents` folder.
+3. Eject it, connect it to Wi-Fi, and open **Bookshelf** from your library.
+
+Tap anywhere, or press the power button, to close it. If it ever gets stuck, hold the power button for 40 seconds.
+
+The Kindle stays awake while the app is open, so keep it plugged in. The first time it runs, it makes `id.txt` in the
+`bookshelf` folder. Don't copy that file to another Kindle, or the server will mistake one for the other.
+
+If something goes wrong, look in `log.txt` and `errors.txt` in that same folder.
+
+## 3. Set them up
+
+Each screen shows up on the control page within a few seconds. Click its name to rename it, and pick its libraries,
+drawing style and timing. **Next book** changes the cover right away.
+
+- A new screen shows plain pictures until its first drawings are ready, about 10 seconds a book.
+- Libraries need more books than there are screens showing them. If they run out, a screen keeps the book it has.
+- Books without a cover are skipped.
+- Each drawing takes about 180 KB of space, which adds up if you have thousands of books.
+
+## Making it your own
+
+`etch.py` holds the drawing styles. To add one, return the points in the order they should appear, and give it a name in
+`STYLES`. It then shows up on the control page, and works on every screen without changing them.
+
+Run the tests with `python test_server.py`. The Kindle app has its own, which runs on a pretend screen:
+
+```
+pip install lupa
+python kindle/test_app.py sketch
+```
+
+## License
+
+Copyright (C) 2026 the Bookshelf contributors. Free to use, change and share under the
+[GNU AGPL, version 3](LICENSE). If you share a changed version, or let other people use one over a network, you have to
+share its source code too.

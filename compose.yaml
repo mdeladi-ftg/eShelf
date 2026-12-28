@@ -1,0 +1,10 @@
+services:
+  bookshelf:
+    build: .
+    restart: unless-stopped
+    ports: ["8400:8400"]
+    volumes:
+      - ./settings.ini:/app/settings.ini:ro
+      - state:/state
+volumes:
+  state:

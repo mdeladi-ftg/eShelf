@@ -1,0 +1,5 @@
+settings.ini
+state/
+__pycache__/
+*.line
+screens.json
