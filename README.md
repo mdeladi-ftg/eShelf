@@ -108,7 +108,15 @@ python test_all.py
 
 ## Roadmap
 
+Next up:
+
 - Try it on an old Linux tablet: a 2013 Nexus 7 running Ubuntu Touch.
+
+Ideas, not promises. If you have one of these devices, help is very welcome:
+
+- A KOReader plugin, to bring in Kobo, PocketBook and reMarkable.
+- Color Kindles.
+- Showing your own photos as well as book covers.
 
 ## License
 
