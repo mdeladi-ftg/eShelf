@@ -24,7 +24,9 @@ except FileNotFoundError:
 if docker:
     jobs["Docker"] = ["docker", "build", "-q", "-t", "eshelf-test", "."]
 
-failed = False
+failed = (HERE / "kindle/eshelf/eshelf.lua").read_bytes() != (HERE / "koreader/eshelf.koplugin/eshelf.lua").read_bytes()
+if failed:
+    print("FAILED the two copies of eshelf.lua differ: change the one in kindle, then copy it to koreader")
 with ThreadPoolExecutor(4) as pool:
     for name, result in zip(jobs, pool.map(run, jobs.values())):
         print(f"{'FAILED' if result.returncode else 'ok':7}{name}", flush=True)
