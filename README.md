@@ -22,7 +22,7 @@ your [Audiobookshelf](https://www.audiobookshelf.org) library, slowly, then move
 | Tablet, phone or computer | Open a web page | A phone and a current desktop browser |
 | Android 4.4 or newer | Install the app, or open the web page | Pixel 9 Pro XL (Android 17) |
 | Jailbroken Kindle with a touch screen | Install the app | Paperwhite 5 (11th generation) |
-| Kobo, PocketBook, reMarkable or anything else with KOReader | Add the KOReader plugin | Paperwhite 5 (11th generation), with KOReader 2026.07.1 |
+| Kindle, Kobo, PocketBook, reMarkable or anything else with KOReader | Add the KOReader plugin | Paperwhite 5 (11th generation), with KOReader 2026.07.1 |
 
 Other Kindles should work if [KOReader](https://koreader.rocks) runs on them, but nobody has tried yet. Kindles from
 before 2012 and color Kindles won't. If you try one, please say how it went.
@@ -67,10 +67,11 @@ allow installing it. Then open **eShelf** and type your server's address. Go bac
 To build it yourself, open the `android` folder in Android Studio, or run `gradle assembleDebug` in it with JDK 17,
 Gradle 8.9 and the Android SDK.
 
-### A Kindle
+### A Kindle, with its own app
 
-You need a [jailbroken](https://kindlemodding.org) Kindle with KOReader installed, because the app borrows KOReader's
-screen code. Jailbreaking is at your own risk, and a Kindle software update can undo it.
+This opens straight from the Kindle's library instead of from KOReader. You need a
+[jailbroken](https://kindlemodding.org) Kindle with KOReader installed, because the app borrows KOReader's screen code.
+Jailbreaking is at your own risk, and a Kindle software update can undo it.
 
 1. Put your server's address in `kindle/eshelf/server.txt`.
 2. Connect the Kindle to your computer. Copy the `kindle/eshelf` folder to the top level of the Kindle, and
@@ -84,11 +85,12 @@ The Kindle stays awake while the app is open, so keep it plugged in. The first t
 
 If something goes wrong, look in `log.txt` and `errors.txt` in that same folder.
 
-### A Kobo, PocketBook or other e-reader, with KOReader
+### A Kindle, Kobo, PocketBook or other e-reader, with KOReader
 
-1. Install [KOReader](https://koreader.rocks) on it.
+1. Install [KOReader](https://koreader.rocks) on it. A Kindle has to be [jailbroken](https://kindlemodding.org) first.
 2. Download `eshelf.koplugin.zip` from the [latest release](../../releases/latest) and unzip it. Copy the `eshelf.koplugin`
-   folder into the `plugins` folder inside KOReader's own folder, then restart KOReader.
+   folder into the `plugins` folder inside KOReader's own folder, then restart KOReader. On a Kindle connected to your
+   computer, that's `koreader/plugins`.
 3. In KOReader's menu, open **Tools**, **More tools**, **eShelf**, then **Show book covers**. The first time, it asks for
    your server's address.
 
