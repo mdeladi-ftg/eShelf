@@ -106,6 +106,10 @@ pip install -r requirements.txt lupa
 python test_all.py
 ```
 
+## Roadmap
+
+- Try it on an old Linux tablet: a 2013 Nexus 7 running Ubuntu Touch.
+
 ## License
 
 Copyright (C) 2026 the eShelf contributors. Free to use, change and share under the
