@@ -58,16 +58,13 @@ turn off the automatic screen lock and keep it plugged in.
 ### An Android device, with the app
 
 The app shows the same page, but fills the screen by itself, keeps it on while it's open, and picks up again when the
-server comes back. To build it, open the `android` folder in Android Studio, or run this with JDK 17, Gradle 8.9 and the
-Android SDK:
+server comes back.
 
-```
-cd android
-gradle assembleDebug
-```
+Download `eShelf.apk` from the [latest release](../../releases/latest) on the device and open it. Android will ask you to
+allow installing it. Then open **eShelf** and type your server's address. Go back to change the address or close the app.
 
-Install `android/build/outputs/apk/debug/eshelf-debug.apk`, open **eShelf**, and type your server's address. Go back
-to change the address or close the app.
+To build it yourself, open the `android` folder in Android Studio, or run `gradle assembleDebug` in it with JDK 17,
+Gradle 8.9 and the Android SDK.
 
 ### A Kindle
 
@@ -102,11 +99,11 @@ If a screen stops answering, **Remove** takes it off the page and frees its book
 `etch.py` holds the drawing styles. To add one, return the points in the order they should appear, and give it a name in
 `STYLES`. It then shows up on the control page, and works on every screen without changing them.
 
-Run the tests with `python test_server.py`. The Kindle app has its own, which runs on a pretend screen:
+Run all the tests before you send in a change. The Kindle app is tested on a pretend screen, so you don't need a Kindle:
 
 ```
-pip install lupa
-python kindle/test_app.py sketch
+pip install -r requirements.txt lupa
+python test_all.py
 ```
 
 ## License

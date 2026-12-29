@@ -1,6 +1,7 @@
 settings.ini
 state/
 __pycache__/
+.venv/
 *.line
 screens.json
 android/build/

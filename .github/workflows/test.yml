@@ -1,5 +1,5 @@
 name: Tests
-on: [push, pull_request]
+on: workflow_dispatch # only when started by hand, on the Actions tab. test_all.py runs the same tests on your own computer
 permissions:
   contents: read
 jobs:
