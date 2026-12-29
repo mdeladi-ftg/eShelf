@@ -473,10 +473,10 @@ class Handler(BaseHTTPRequestHandler):
         length = self.headers["Content-Length"] or ""
         if self.path not in ("/settings", "/skip", "/remove") or not re.fullmatch(r"[0-9]{1,4}", length):
             return self.reply(400, "text/plain", b"Bad request")
+        form = urllib.parse.parse_qs(self.rfile.read(int(length)).decode(errors="replace"))
         origin = self.headers["Origin"]  # browsers say which site a form is on
         if origin and urllib.parse.urlsplit(origin).netloc != self.headers["Host"]:
             return self.reply(403, "text/plain", b"Only the control page can do that")
-        form = urllib.parse.parse_qs(self.rfile.read(int(length)).decode(errors="replace"))
         id, name, minutes, seconds, style = (form.get(field, [""])[0] for field in ("id", "name", "minutes", "seconds", "style"))
         try:
             if self.path == "/skip":
